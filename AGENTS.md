@@ -1,41 +1,42 @@
-This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
+# ReminderApp
 
-## Expo has changed — do not trust your training data
+ReminderApp is an Android-first, local-first voice reminder app built with Expo, React Native and TypeScript. It has no separate backend server, accounts, cloud sync or mandatory internet connection.
 
-Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:
+## Product requirements
 
-1. Read the major version of the `expo` package in `package.json`.
-2. Fetch the matching versioned docs: `https://docs.expo.dev/versions/v<major>.0.0/`
-3. For anything else, fetch https://docs.expo.dev/llms.txt — an index of all Expo docs with corrections to common LLM misconceptions. Follow its links to the specific page you need; never answer from memory.
+- Support manual and voice-based reminder creation. Convert speech to text and extract the task, date and time.
+- Show voice-created reminder details for user confirmation before scheduling. Use today when the date is omitted; ask the user to clarify a missing or ambiguous time.
+- Schedule one notification per reminder, defaulting to 5 minutes early. Let users customize advance notice. Support a two-minute snooze.
+- Persist reminders locally. Export and restore JSON backups through Android's file picker.
 
-## Commands
+## Development rules
 
-Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present).
+- Prioritize Android, mobile-first usability, performance and cross-platform compatibility. Verify Expo and React Native APIs against the documentation for the installed Expo SDK before using them; do not guess API names or package versions.
+- Keep the project structure maintainable, use Expo Router for navigation, and keep non-route code outside `src/app/`.
+- Do not add dependencies or features outside the approved product scope without a clear need. Do not add a backend, accounts or cloud sync.
+- Put all tests in `test/`. Add focused tests for each milestone and test Android-specific behavior on a physical device where required.
+- Complete and verify each milestone before moving to the next. Record status, implementation notes and test evidence in `ROADMAP.md`.
+- Never claim untested functionality works. State what was and was not verified, including relevant Android or offline limitations.
+
+## Project commands
+
+This repository uses npm (`package-lock.json`, no `bun.lock`). Use Expo-compatible dependency installation (`npx expo install`) if a future approved task requires a dependency. Available scripts include:
 
 ```bash
-npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — resolves SDK-compatible versions
-npx expo start              # start the dev server
-npx expo lint               # lint
-npx tsc --noEmit            # typecheck
-npx expo-doctor             # diagnose dependency and config issues
-npx expo install --fix      # fix incompatible package versions
+npm run start
+npm run android
+npm run lint
+npx tsc --noEmit
 ```
 
-Run lint and typecheck before declaring any task done.
+Do not hand-create or edit generated native `ios/` or `android/` projects. Configure native behavior through Expo app configuration and supported config plugins.
 
-## Navigation & Routing
+## Git workflow
 
-- Use **Expo Router** for all navigation. Routes live in `src/app/` — every file there is a screen, `_layout.tsx` files define navigators. Keep non-route code (components, hooks, utils) outside `src/app/`.
-- Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
-- Docs: https://docs.expo.dev/router/introduction.md
-
-## Building with EAS
-
-Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
-Docs: https://docs.expo.dev/eas/index.md
-
-## Rules
-
-- If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
-- Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
-- Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
+- Work directly on the current development branch unless instructed otherwise.
+- After completing each milestone, run its relevant tests and checks.
+- Review `git diff` and `git status` before committing. Do not commit unrelated user changes.
+- Commit completed, verified milestones with a clear conventional commit message, then push the commit to the configured GitHub remote.
+- Never commit secrets, credentials, local environment files or generated build artifacts. Never force-push or rewrite shared history.
+- If a milestone is incomplete, do not label it complete. A documentation or progress checkpoint may still be committed and pushed when clearly identified as incomplete.
+- After each checkpoint, report the commit SHA, branch, push result and test evidence.
