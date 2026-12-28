@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 import { openReminderRepository } from "../data/reminders/database";
 import type { ReminderRepository } from "../data/reminders/repository";
 import type { Reminder } from "../data/reminders/model";
+import { ReminderNotificationService, type ReminderScheduleResult } from "../data/reminders/notifications";
 import {
   createReminderForm,
   reminderFormToFields,
@@ -12,6 +13,7 @@ import {
 
 export default function Index() {
   const repositoryRef = useRef<ReminderRepository | null>(null);
+  const notificationsRef = useRef<ReminderNotificationService | null>(null);
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [form, setForm] = useState<ReminderFormValues>(() => createReminderForm());
   const [editingId, setEditingId] = useState<number | null>(null);
@@ -20,6 +22,7 @@ export default function Index() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isReady, setIsReady] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
+  const [notificationNotice, setNotificationNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -27,12 +30,22 @@ export default function Index() {
     async function initialize() {
       try {
         const repository = await openReminderRepository();
+        const notificationService = new ReminderNotificationService(repository);
         const savedReminders = await repository.listReminders();
         if (!isMounted) return;
 
         repositoryRef.current = repository;
+        notificationsRef.current = notificationService;
         setReminders(savedReminders);
         setIsReady(true);
+        try {
+          const results = await notificationService.reconcile();
+          if (isMounted && results.includes("permission-denied")) {
+            setNotificationNotice("Notifications are disabled. Allow them in Android settings to receive reminder alerts.");
+          }
+        } catch {
+          if (isMounted) setNotificationNotice("Some reminder notifications could not be restored. They will be retried next time the app opens.");
+        }
       } catch (error) {
         if (!isMounted) return;
         setLoadError(error instanceof Error ? error.message : "Unable to open reminders.");
@@ -66,7 +79,8 @@ export default function Index() {
 
   async function saveReminder() {
     const repository = repositoryRef.current;
-    if (!repository) {
+    const notificationService = notificationsRef.current;
+    if (!repository || !notificationService) {
       setFormError("The local reminder database is not ready.");
       return;
     }
@@ -81,17 +95,33 @@ export default function Index() {
 
     setIsBusy(true);
     setFormError(null);
+    setNotificationNotice(null);
     try {
+      let savedReminder: Reminder;
       if (editingId === null) {
-        await repository.createReminder(fields);
+        savedReminder = await repository.createReminder(fields);
       } else {
         const updated = await repository.updateReminder(editingId, fields);
         if (!updated) {
           setFormError("This reminder no longer exists. Refresh the list and try again.");
           return;
         }
+        savedReminder = updated;
       }
 
+      let scheduleResult: ReminderScheduleResult | null = null;
+      try {
+        scheduleResult = await notificationService.scheduleReminder(savedReminder);
+      } catch {
+        setNotificationNotice("Reminder saved locally, but its notification could not be scheduled.");
+      }
+      if (scheduleResult === "advance-time-passed") {
+        setNotificationNotice("Reminder saved, but its advance-notice time has passed. No notification was scheduled.");
+      } else if (scheduleResult === "permission-denied") {
+        setNotificationNotice("Reminder saved locally. Allow notifications in Android settings to receive its alert.");
+      } else if (scheduleResult === "completed") {
+        setNotificationNotice("Reminder saved as completed. No notification was scheduled.");
+      }
       setReminders(await repository.listReminders());
       resetForm();
     } catch (error) {
@@ -103,7 +133,8 @@ export default function Index() {
 
   async function confirmDelete(reminderId: number) {
     const repository = repositoryRef.current;
-    if (!repository) {
+    const notificationService = notificationsRef.current;
+    if (!repository || !notificationService) {
       setLoadError("The local reminder database is not ready.");
       return;
     }
@@ -111,12 +142,49 @@ export default function Index() {
     setIsBusy(true);
     setLoadError(null);
     try {
-      await repository.deleteReminder(reminderId);
+      const reminder = await repository.getReminder(reminderId);
+      if (reminder) await notificationService.deleteReminder(reminder);
       setReminders(await repository.listReminders());
       if (editingId === reminderId) resetForm();
       setConfirmingDeleteId(null);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Unable to delete this reminder.");
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
+  async function completeReminder(reminder: Reminder) {
+    const repository = repositoryRef.current;
+    const notificationService = notificationsRef.current;
+    if (!repository || !notificationService) return;
+    setIsBusy(true);
+    try {
+      await notificationService.completeReminder(reminder);
+      setReminders(await repository.listReminders());
+    } catch {
+      setLoadError("Unable to complete this reminder and cancel its notification.");
+    } finally {
+      setIsBusy(false);
+    }
+  }
+
+  async function snoozeReminder(reminder: Reminder) {
+    const notificationService = notificationsRef.current;
+    if (!notificationService) return;
+    setIsBusy(true);
+    setNotificationNotice(null);
+    try {
+      const result = await notificationService.snooze(reminder);
+      if (result === "permission-denied") {
+        setNotificationNotice("Snooze is unavailable until notifications are allowed in Android settings.");
+      } else {
+        setNotificationNotice("Reminder snoozed for 2 minutes.");
+      }
+      const repository = repositoryRef.current;
+      if (repository) setReminders(await repository.listReminders());
+    } catch {
+      setNotificationNotice("Unable to snooze this reminder.");
     } finally {
       setIsBusy(false);
     }
@@ -128,6 +196,7 @@ export default function Index() {
       <Text style={styles.subheading}>Your reminders stay on this device.</Text>
 
       {loadError ? <Text accessibilityRole="alert" style={styles.error}>{loadError}</Text> : null}
+      {notificationNotice ? <Text accessibilityRole="alert" style={styles.notice}>{notificationNotice}</Text> : null}
 
       <View style={styles.card}>
         <Text style={styles.sectionHeading}>{editingId === null ? "New reminder" : "Edit reminder"}</Text>
@@ -205,6 +274,7 @@ export default function Index() {
             <Text style={styles.reminderDetails}>
               {reminder.dueDate} at {reminder.dueTime} · {reminder.advanceNoticeMinutes} min early
             </Text>
+            {reminder.isCompleted ? <Text style={styles.reminderDetails}>Completed</Text> : null}
             {confirmingDeleteId === reminder.id ? (
               <View style={styles.actionRow}>
                 <Text>Delete this reminder?</Text>
@@ -245,6 +315,26 @@ export default function Index() {
                 >
                   <Text style={styles.deleteText}>Delete</Text>
                 </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Snooze ${reminder.task} for 2 minutes`}
+                  disabled={isBusy || reminder.isCompleted}
+                  onPress={() => snoozeReminder(reminder)}
+                  style={styles.textButton}
+                >
+                  <Text style={styles.textButtonText}>Snooze 2 min</Text>
+                </Pressable>
+                {!reminder.isCompleted ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`Complete ${reminder.task}`}
+                    disabled={isBusy}
+                    onPress={() => completeReminder(reminder)}
+                    style={styles.textButton}
+                  >
+                    <Text style={styles.textButtonText}>Complete</Text>
+                  </Pressable>
+                ) : null}
               </View>
             )}
           </View>
@@ -315,6 +405,9 @@ const styles = StyleSheet.create({
   },
   error: {
     color: "#a61b1b",
+  },
+  notice: {
+    color: "#6b4d00",
   },
   listSection: {
     gap: 10,

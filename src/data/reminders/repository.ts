@@ -15,6 +15,8 @@ type ReminderRow = {
   due_date: string;
   due_time: string;
   advance_notice_minutes: number;
+  is_completed?: number;
+  notification_id?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -37,6 +39,8 @@ const SELECT_COLUMNS = `
   due_date,
   due_time,
   advance_notice_minutes,
+  is_completed,
+  notification_id,
   created_at,
   updated_at
 `;
@@ -50,6 +54,8 @@ function toReminder(row: ReminderRow): Reminder {
     advanceNoticeMinutes: row.advance_notice_minutes,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    isCompleted: row.is_completed === 1,
+    notificationId: row.notification_id ?? null,
   };
 }
 
@@ -162,6 +168,33 @@ export class ReminderRepository {
       return result.changes > 0;
     } catch (cause) {
       throw new ReminderPersistenceError("delete", cause);
+    }
+  }
+
+  async setNotificationId(id: number, notificationId: string | null): Promise<boolean> {
+    validateReminderId(id);
+    try {
+      const result = await this.database.runAsync(
+        "UPDATE reminders SET notification_id = ? WHERE id = ?;",
+        notificationId,
+        id,
+      );
+      return result.changes > 0;
+    } catch (cause) {
+      throw new ReminderPersistenceError("update", cause);
+    }
+  }
+
+  async completeReminder(id: number): Promise<boolean> {
+    validateReminderId(id);
+    try {
+      const result = await this.database.runAsync(
+        "UPDATE reminders SET is_completed = 1, notification_id = NULL WHERE id = ?;",
+        id,
+      );
+      return result.changes > 0;
+    } catch (cause) {
+      throw new ReminderPersistenceError("update", cause);
     }
   }
 }

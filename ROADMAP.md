@@ -40,9 +40,10 @@ For each milestone, keep its status, implementation notes and test evidence curr
 - Implement snooze, cancellation and rescheduling.
 - Handle permissions, app restarts and Android limitations.
 - Test on a physical Android device.
-- **Status:** Not started
-- **Implementation notes:** None yet.
-- **Test evidence:** Pending.
+- **Status:** In progress — implementation and automated checks pass; physical Android verification is pending.
+- **Implementation notes:** Added SDK 58-compatible `expo-notifications` `~58.1.12` using `npx expo install` and registered its config plugin. Each active reminder stores one scheduled notification ID in SQLite; create/edit replace that alert, while delete and completion cancel it. Notifications display the task text and use the configured advance notice (default 5 minutes). Snooze replaces the reminder alert with one scheduled 2 minutes from the latest snooze tap. A schema migration adds completion and notification-ID columns to existing databases. App startup reconciles the local reminder rows with native scheduled requests. The Expo Notifications Android manifest includes the boot receiver and `RECEIVE_BOOT_COMPLETED`, so the native library re-registers schedules after reboot; app-start reconciliation is an additional recovery path. If the configured advance-notice instant is at or before save time, the reminder is kept, no alert is scheduled, and the screen explains why. Notification permission denial leaves the local reminder intact and shows a settings hint. Android uses `bestEffort`; the app does not request exact-alarm access, and Android/OEM power handling may delay delivery. Expo SDK 58 documents that local notifications remain available in Expo Go.
+- **Test evidence — automated:** `npx tsc --noEmit`, `npm run lint`, and `npm test -- --runInBand` passed (5 suites, 31 tests). Focused notification tests cover configured timing and task content, elapsed advance time, rescheduling/cancellation, repeated snooze restart, permission denial, notification scheduling failure, identifier persistence failure, and startup recovery. `npm ls --depth=0` and `npx expo install --check` passed using the local SDK dependency map. `npx expo export --platform android --output-dir /tmp/reminderapp-m3-export` passed.
+- **Test evidence — physical Android:** Not run in this environment; `adb` is unavailable. Native delivery timing, permission flows, cancellation, repeat snooze timing, app restart and reboot recovery remain to be checked on the Motorola Moto G60 / Android 12. No exact delivery timing is claimed.
 
 ## Milestone 4 — Voice input
 

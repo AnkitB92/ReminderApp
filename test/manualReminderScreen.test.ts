@@ -9,6 +9,15 @@ import Index from "../src/app/index";
 jest.mock("../src/data/reminders/database", () => ({
   openReminderRepository: jest.fn(),
 }));
+jest.mock("../src/data/reminders/notifications", () => ({
+  ReminderNotificationService: jest.fn().mockImplementation(() => ({
+    reconcile: jest.fn(() => Promise.resolve([])),
+    scheduleReminder: jest.fn(() => Promise.resolve("scheduled")),
+    deleteReminder: jest.fn(() => Promise.resolve(true)),
+    completeReminder: jest.fn(() => Promise.resolve(true)),
+    snooze: jest.fn(() => Promise.resolve("scheduled")),
+  })),
+}));
 
 const reminder: Reminder = {
   id: 3,
@@ -18,6 +27,8 @@ const reminder: Reminder = {
   advanceNoticeMinutes: 5,
   createdAt: "2028-01-01T10:00:00.000Z",
   updatedAt: "2028-01-01T10:00:00.000Z",
+  isCompleted: false,
+  notificationId: null,
 };
 
 describe("manual reminder screen", () => {
@@ -26,6 +37,7 @@ describe("manual reminder screen", () => {
     createReminder: jest.fn<(input: CreateReminderInput) => Promise<Reminder>>(),
     updateReminder: jest.fn<(id: number, input: ReminderUpdate) => Promise<Reminder | null>>(),
     deleteReminder: jest.fn<(id: number) => Promise<boolean>>(),
+    getReminder: jest.fn<(id: number) => Promise<Reminder | null>>(),
   };
   const repository = mockRepository as unknown as ReminderRepositoryApi;
 
@@ -35,6 +47,7 @@ describe("manual reminder screen", () => {
     mockRepository.createReminder.mockResolvedValue(reminder);
     mockRepository.updateReminder.mockResolvedValue({ ...reminder, task: "Call the clinic tomorrow" });
     mockRepository.deleteReminder.mockResolvedValue(true);
+    mockRepository.getReminder.mockResolvedValue(reminder);
     jest.mocked(openReminderRepository).mockResolvedValue(repository);
   });
 
@@ -122,7 +135,7 @@ describe("manual reminder screen", () => {
     await fireEvent.press(screen.getByLabelText("Delete Call the clinic"));
     await fireEvent.press(screen.getByLabelText("Confirm delete Call the clinic"));
 
-    await waitFor(() => expect(mockRepository.deleteReminder).toHaveBeenCalledWith(3));
+    await waitFor(() => expect(mockRepository.getReminder).toHaveBeenCalledWith(3));
     expect(await screen.findByText("No reminders yet.")).toBeTruthy();
   });
 });

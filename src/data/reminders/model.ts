@@ -11,6 +11,8 @@ export interface Reminder extends ReminderFields {
   id: number;
   createdAt: string;
   updatedAt: string;
+  isCompleted: boolean;
+  notificationId: string | null;
 }
 
 export type CreateReminderInput = Omit<ReminderFields, "advanceNoticeMinutes"> & {

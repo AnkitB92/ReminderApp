@@ -8,6 +8,10 @@ describe("openReminderRepository", () => {
   it("opens the local database, applies the schema, and returns a repository", async () => {
     const database = {
       execAsync: jest.fn<(schema: string) => Promise<void>>().mockResolvedValue(undefined),
+      getAllAsync: jest.fn<(...args: unknown[]) => Promise<{ name: string }[]>>().mockResolvedValue([
+        { name: "is_completed" },
+        { name: "notification_id" },
+      ]),
       closeAsync: jest.fn<() => Promise<void>>(),
     };
     const openDatabase = jest
@@ -24,6 +28,7 @@ describe("openReminderRepository", () => {
     const failure = new Error("schema failed");
     const database = {
       execAsync: jest.fn<(schema: string) => Promise<void>>().mockRejectedValue(failure),
+      getAllAsync: jest.fn<(...args: unknown[]) => Promise<{ name: string }[]>>().mockResolvedValue([]),
       closeAsync: jest.fn<() => Promise<void>>().mockResolvedValue(undefined),
     };
     const openDatabase = jest

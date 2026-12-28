@@ -8,6 +8,8 @@ const row = {
   due_date: "2028-02-29",
   due_time: "09:30",
   advance_notice_minutes: 5,
+  is_completed: 0,
+  notification_id: null,
   created_at: "2028-01-01T10:00:00.000Z",
   updated_at: "2028-01-01T10:00:00.000Z",
 };
@@ -51,6 +53,8 @@ describe("ReminderRepository", () => {
       advanceNoticeMinutes: 5,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
+      isCompleted: false,
+      notificationId: null,
     });
     expect(database.runAsync).toHaveBeenCalledWith(
       expect.stringContaining("INSERT INTO reminders"),
