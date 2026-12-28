@@ -29,9 +29,10 @@ For each milestone, keep its status, implementation notes and test evidence curr
 - Create, edit, delete and list reminders.
 - Validate date and time handling.
 - Add tests.
-- **Status:** Not started
-- **Implementation notes:** None yet.
-- **Test evidence:** Pending.
+- **Status:** Complete
+- **Implementation notes:** Implemented the agreed single-screen experience using the local reminder repository: create, edit, delete with confirmation, and list sorted by due date/time. New reminders use the device-local date as their default; time is required in 24-hour `HH:mm` format. The form supports the product's 5-minute default and editable advance notice. Date and time validation reuse the shared reminder model. No notification scheduling or date-picker dependency was added. Added `@testing-library/react-native` `14.2.0` for focused screen tests. Npm reported 26 audit findings after adding this test dependency (1 low, 20 moderate, 5 high); no automatic audit fixes were applied.
+- **Test evidence — verified:** `npm test` passed (4 suites, 21 tests), including manual screen list, create/default date and notice, invalid date/time, edit, and confirmed delete flows. `npx tsc --noEmit` and `npm run lint` passed. `npm ls --depth=0` passed. `npx expo install --check` reported dependencies up to date from the SDK map; remote validation remained unavailable. `CI=1 EXPO_OFFLINE=1 npx expo export --platform android --output-dir /tmp/reminderapp-m2-export` succeeded.
+- **Test evidence — limitations:** Screen tests mock the repository; they verify UI-to-repository calls, not Android screen behavior. The physical Moto G60 native SQLite test was completed in Milestone 1, but this new manual UI was not separately run on-device. No notification scheduling was implemented.
 
 ## Milestone 3 — Notification engine
 
