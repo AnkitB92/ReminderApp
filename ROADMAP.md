@@ -18,9 +18,10 @@ For each milestone, keep its status, implementation notes and test evidence curr
 - Define reminder data model.
 - Implement local database and CRUD operations.
 - Add focused tests.
-- **Status:** Not started
-- **Implementation notes:** None yet.
-- **Test evidence:** Pending.
+- **Status:** Complete (unit verified; Android SQLite runtime not exercised)
+- **Implementation notes:** Added `expo-sqlite` `58.0.20`, matching the SDK 58 local module map and versioned documentation. Added `src/data/reminders/model.ts` with reminder fields, a 5-minute default advance notice, strict task/date/time/notice validation, and partial-update validation. Added a SQLite repository for create, read, list, update and delete, plus local database initialization and an indexed schema in `src/data/reminders/database.ts`. Added Expo Jest configuration and tests under `test/`. The existing single-page UI was not changed. Npm reported 24 audit findings after adding the Jest toolchain (20 moderate, 4 high); no automatic audit fixes were applied.
+- **Test evidence — verified:** `npm test` passed (3 suites, 15 tests); tests cover default/custom advance notice, invalid input, CRUD repository behavior, missing records and database/schema failure wrapping. `npx tsc --noEmit`, `npm run lint`, `npm ls --depth=0` and `npx expo install --check` passed. `CI=1 EXPO_OFFLINE=1 npx expo export --platform android --output-dir /tmp/reminderapp-android-export` succeeded and produced the Android JS bundle.
+- **Test evidence — not verified:** Jest uses a mocked `SQLiteDatabase` contract; it does not execute the schema or CRUD calls against native SQLite. No Android database write/read/restart was performed. Physical-device verification of database behavior remains outstanding. The dependency check used the local SDK map because remote compatibility data was unavailable.
 
 ## Milestone 2 — Manual reminder creation
 
