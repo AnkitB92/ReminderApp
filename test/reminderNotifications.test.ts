@@ -37,6 +37,7 @@ function setup(options: { granted?: boolean; now?: number } = {}) {
     getPermissionsAsync: jest.fn(async () => ({ granted: options.granted ?? true })),
     requestPermissionsAsync: jest.fn(async () => ({ granted: options.granted ?? true })),
     setNotificationChannelAsync: jest.fn(async () => null),
+    getNotificationChannelAsync: jest.fn(async () => null),
     getAllScheduledNotificationsAsync: jest.fn(async () => []),
     scheduleNotificationAsync: jest.fn(async (_request: unknown) => "notification-1"),
     cancelScheduledNotificationAsync: jest.fn(async (_identifier: string) => undefined),

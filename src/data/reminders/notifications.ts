@@ -22,14 +22,25 @@ type NotificationRequest = {
 };
 
 type NotificationPort = {
-  getPermissionsAsync: () => Promise<{ granted: boolean }>;
-  requestPermissionsAsync: () => Promise<{ granted: boolean }>;
+  getPermissionsAsync: () => Promise<{
+    granted: boolean;
+    status?: string;
+    canAskAgain?: boolean;
+    android?: { importance: number };
+  }>;
+  requestPermissionsAsync: () => Promise<{
+    granted: boolean;
+    status?: string;
+    canAskAgain?: boolean;
+    android?: { importance: number };
+  }>;
   setNotificationChannelAsync: (id: string, channel: {
     name: string;
     importance: number;
     vibrationPattern: number[];
     lightColor: string;
   }) => Promise<unknown>;
+  getNotificationChannelAsync: (id: string) => Promise<unknown>;
   getAllScheduledNotificationsAsync: () => Promise<NotificationRequest[]>;
   scheduleNotificationAsync: (request: {
     content: { title: string; body: string; data: { reminderId: number; kind: string } };
@@ -47,6 +58,7 @@ const expoNotificationPort: NotificationPort = {
   getPermissionsAsync: Notifications.getPermissionsAsync,
   requestPermissionsAsync: Notifications.requestPermissionsAsync,
   setNotificationChannelAsync: Notifications.setNotificationChannelAsync,
+  getNotificationChannelAsync: Notifications.getNotificationChannelAsync,
   getAllScheduledNotificationsAsync: Notifications.getAllScheduledNotificationsAsync,
   scheduleNotificationAsync: Notifications.scheduleNotificationAsync,
   cancelScheduledNotificationAsync: Notifications.cancelScheduledNotificationAsync,
@@ -69,59 +81,105 @@ export class ReminderNotificationService {
   }
 
   async scheduleReminder(reminder: Reminder, requestPermission = true): Promise<ReminderScheduleResult> {
-    await this.cancelStoredNotification(reminder);
-    if (reminder.isCompleted) return "completed";
-    const notificationTime = this.getNotificationTime(reminder);
-    if (notificationTime <= this.now()) {
-      await this.repository.setNotificationId(reminder.id, null);
-      return "advance-time-passed";
-    }
-    if (!(await this.hasPermission(requestPermission))) {
-      await this.repository.setNotificationId(reminder.id, null);
-      return "permission-denied";
-    }
-
-    const notificationId = await this.schedule(reminder, new Date(notificationTime), "reminder");
+    let stage = "cancel-existing";
+    let scheduledId: string | undefined;
     try {
-      const persisted = await this.repository.setNotificationId(reminder.id, notificationId);
+      await this.cancelStoredNotification(reminder);
+      if (reminder.isCompleted) return "completed";
+      const notificationTime = this.getNotificationTime(reminder);
+      if (notificationTime <= this.now()) {
+        stage = "clear-expired-notification-id";
+        await this.repository.setNotificationId(reminder.id, null);
+        return "advance-time-passed";
+      }
+      if (!(await this.hasPermission(requestPermission, "schedule", (nextStage) => { stage = nextStage; }))) {
+        stage = "clear-denied-notification-id";
+        await this.repository.setNotificationId(reminder.id, null);
+        return "permission-denied";
+      }
+
+      stage = "native-schedule";
+      this.logInfo("schedule", "request", {
+        triggerType: "date",
+        triggerAt: new Date(notificationTime).toISOString(),
+        channelId: REMINDER_NOTIFICATION_CHANNEL,
+        delivery: "bestEffort",
+      });
+      scheduledId = await this.schedule(reminder, new Date(notificationTime), "reminder");
+      this.logInfo("schedule", "scheduled", { notificationId: scheduledId });
+      stage = "persist-notification-id";
+      const persisted = await this.repository.setNotificationId(reminder.id, scheduledId);
       if (!persisted) throw new Error("Reminder no longer exists.");
+      return "scheduled";
     } catch (error) {
-      await this.notifications.cancelScheduledNotificationAsync(notificationId);
+      this.logFailure("schedule", stage, error);
+      if (scheduledId) {
+        try {
+          await this.notifications.cancelScheduledNotificationAsync(scheduledId);
+        } catch (cancelError) {
+          this.logFailure("schedule", "cancel-unpersisted-notification", cancelError);
+        }
+      }
       throw error;
     }
-    return "scheduled";
   }
 
   async snooze(reminder: Reminder): Promise<ReminderScheduleResult> {
-    if (reminder.isCompleted) return "completed";
-    await this.cancelStoredNotification(reminder);
-    if (!(await this.hasPermission(true))) {
-      await this.repository.setNotificationId(reminder.id, null);
-      return "permission-denied";
-    }
-    const notificationId = await this.schedule(
-      reminder,
-      new Date(this.now() + SNOOZE_MINUTES * 60_000),
-      "snooze",
-    );
+    let stage = "cancel-existing";
+    let scheduledId: string | undefined;
     try {
-      const persisted = await this.repository.setNotificationId(reminder.id, notificationId);
+      if (reminder.isCompleted) return "completed";
+      await this.cancelStoredNotification(reminder);
+      if (!(await this.hasPermission(true, "snooze", (nextStage) => { stage = nextStage; }))) {
+        stage = "clear-denied-notification-id";
+        await this.repository.setNotificationId(reminder.id, null);
+        return "permission-denied";
+      }
+      const notificationTime = this.now() + SNOOZE_MINUTES * 60_000;
+      stage = "native-schedule";
+      this.logInfo("snooze", "request", {
+        triggerType: "date",
+        triggerAt: new Date(notificationTime).toISOString(),
+        channelId: REMINDER_NOTIFICATION_CHANNEL,
+        delivery: "bestEffort",
+      });
+      scheduledId = await this.schedule(reminder, new Date(notificationTime), "snooze");
+      this.logInfo("snooze", "scheduled", { notificationId: scheduledId });
+      stage = "persist-notification-id";
+      const persisted = await this.repository.setNotificationId(reminder.id, scheduledId);
       if (!persisted) throw new Error("Reminder no longer exists.");
+      return "scheduled";
     } catch (error) {
-      await this.notifications.cancelScheduledNotificationAsync(notificationId);
+      this.logFailure("snooze", stage, error);
+      if (scheduledId) {
+        try {
+          await this.notifications.cancelScheduledNotificationAsync(scheduledId);
+        } catch (cancelError) {
+          this.logFailure("snooze", "cancel-unpersisted-notification", cancelError);
+        }
+      }
       throw error;
     }
-    return "scheduled";
   }
 
   async deleteReminder(reminder: Reminder): Promise<boolean> {
-    await this.cancelStoredNotification(reminder);
-    return this.repository.deleteReminder(reminder.id);
+    try {
+      await this.cancelStoredNotification(reminder);
+      return this.repository.deleteReminder(reminder.id);
+    } catch (error) {
+      this.logFailure("delete", "cancel-existing", error);
+      throw error;
+    }
   }
 
   async completeReminder(reminder: Reminder): Promise<boolean> {
-    await this.cancelStoredNotification(reminder);
-    return this.repository.completeReminder(reminder.id);
+    try {
+      await this.cancelStoredNotification(reminder);
+      return this.repository.completeReminder(reminder.id);
+    } catch (error) {
+      this.logFailure("complete", "cancel-existing", error);
+      throw error;
+    }
   }
 
   async reconcile(): Promise<ReminderScheduleResult[]> {
@@ -153,23 +211,79 @@ export class ReminderNotificationService {
 
   private async cancelStoredNotification(reminder: Reminder): Promise<void> {
     if (reminder.notificationId) {
+      this.logInfo("cancel", "request", { notificationId: reminder.notificationId });
       await this.notifications.cancelScheduledNotificationAsync(reminder.notificationId);
       await this.repository.setNotificationId(reminder.id, null);
     }
   }
 
-  private async hasPermission(requestPermission: boolean): Promise<boolean> {
+  private async hasPermission(
+    requestPermission: boolean,
+    operation: "schedule" | "snooze",
+    setStage: (stage: string) => void,
+  ): Promise<boolean> {
     if (this.isAndroid) {
-      await this.notifications.setNotificationChannelAsync(REMINDER_NOTIFICATION_CHANNEL, {
-        name: "Reminders",
-        importance: AndroidImportance.DEFAULT,
-        vibrationPattern: [0, 250, 250, 250],
-        lightColor: "#1769aa",
+      setStage("configure-channel");
+      const channel = await this.notifications.setNotificationChannelAsync(REMINDER_NOTIFICATION_CHANNEL, {
+          name: "Reminders",
+          importance: AndroidImportance.DEFAULT,
+          vibrationPattern: [0, 250, 250, 250],
+          lightColor: "#1769aa",
+        }) as { id?: string; importance?: number } | null;
+      this.logInfo(operation, "channel-configured", {
+        channelId: channel?.id ?? REMINDER_NOTIFICATION_CHANNEL,
+        importance: channel?.importance ?? AndroidImportance.DEFAULT,
       });
+      if (__DEV__) {
+        try {
+          const currentChannel = await this.notifications.getNotificationChannelAsync(REMINDER_NOTIFICATION_CHANNEL) as {
+            id?: string;
+            importance?: number;
+            sound?: string | null;
+            vibrationEnabled?: boolean;
+          } | null;
+          this.logInfo(operation, "channel-status", currentChannel ? {
+            channelId: currentChannel.id,
+            importance: currentChannel.importance,
+            soundEnabled: Boolean(currentChannel.sound),
+            vibrationEnabled: currentChannel.vibrationEnabled,
+          } : { channelFound: false });
+        } catch (error) {
+          this.logFailure(operation, "read-channel-status", error);
+        }
+      }
     }
+    setStage("check-permission");
     const permission = await this.notifications.getPermissionsAsync();
+    this.logInfo(operation, "permission-status", {
+      status: permission.status,
+      granted: permission.granted,
+      canAskAgain: permission.canAskAgain,
+      androidImportance: permission.android?.importance,
+    });
     if (permission.granted) return true;
-    return requestPermission && (await this.notifications.requestPermissionsAsync()).granted;
+    if (!requestPermission) return false;
+    setStage("request-permission");
+    const requested = await this.notifications.requestPermissionsAsync();
+    this.logInfo(operation, "permission-result", {
+      status: requested.status,
+      granted: requested.granted,
+      canAskAgain: requested.canAskAgain,
+      androidImportance: requested.android?.importance,
+    });
+    return requested.granted;
+  }
+
+  private logInfo(operation: string, stage: string, details: Record<string, unknown>): void {
+    if (__DEV__) console.info(`[Reminder notifications] ${operation}: ${stage}`, details);
+  }
+
+  private logFailure(operation: string, stage: string, error: unknown): void {
+    if (!__DEV__) return;
+    const failure = error instanceof Error
+      ? { name: error.name, message: error.message }
+      : { name: "UnknownError", message: String(error) };
+    console.error(`[Reminder notifications] ${operation} failed at ${stage}`, failure);
   }
 
   private schedule(reminder: Reminder, date: Date, kind: "reminder" | "snooze"): Promise<string> {
